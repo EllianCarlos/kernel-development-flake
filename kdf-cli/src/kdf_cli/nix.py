@@ -184,6 +184,23 @@ def resolve_nix_packages(package_attrs: list[str]) -> str:
 
     # Build Nix expression that creates a list of packages and uses makeBinPath
     packages_list = " ".join(package_attrs)
+
+    # Force build/fetch of each package first. "nix eval" alone only
+    # computes store paths; it does not build or substitute them, so a
+    # package that is not already in the local store would resolve to a
+    # PATH entry that does not exist inside the VM.
+    build_expr = f"with import <nixpkgs> {{}}; [ {packages_list} ]"
+    try:
+        subprocess.run(
+            ["nix", "build", "--no-link", "--impure", "--expr", build_expr],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except subprocess.CalledProcessError as e:
+        logger.exception("Failed to build packages %s: %s", package_attrs, e.stderr)
+        raise
+
     nix_expr = f"with import <nixpkgs> {{}}; lib.makeBinPath [ {packages_list} ]"
 
     try:
