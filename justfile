@@ -113,6 +113,43 @@ run: build-init
     export KDF_RESOURCE_DIR="$PWD/.kdf-resources"
     kdf run --kernel "$KERNEL_IMG_DIR/bzImage" --nix busybox --virtiofs workdir:"$PWD":/mnt/workdir --chdir /mnt/workdir --debug
 
+# One-time: create an editable kernel source workspace from the flake kernel
+kernel-workspace-init:
+    #!/usr/bin/env bash
+    set -e
+    if [ -d linux-src ]; then
+        echo "linux-src/ already exists, skipping init"
+        exit 0
+    fi
+    echo "Copying kernel source from \$KERNEL..."
+    cp -r "$KERNEL/lib/modules/$KERNEL_VERSION/source" linux-src
+    cp "$KERNEL/lib/modules/$KERNEL_VERSION/build/.config" linux-src/.config
+    chmod -R u+w linux-src
+    cd linux-src && git init -q && git add -A && git commit -q -m "baseline: linux $KERNEL_VERSION"
+    echo "Workspace ready at linux-src/. Edit files there, then run 'just kernel-build'."
+
+# Incrementally build bzImage + modules from the linux-src/ workspace
+kernel-build:
+    #!/usr/bin/env bash
+    set -e
+    if [ ! -d linux-src ]; then
+        echo "No linux-src/ workspace found. Run 'just kernel-workspace-init' first."
+        exit 1
+    fi
+    nix develop .#kernelDrv --command bash -c 'cd linux-src && make -j$(nproc) bzImage modules'
+
+# Build kdf-init and boot-test the linux-src/ workspace kernel
+kernel-run: kernel-build build-init
+    #!/usr/bin/env bash
+    set -e
+    echo "Running kdf with linux-src/ workspace kernel..."
+    mkdir -p .kdf-resources
+    cp kdf-init/target/x86_64-unknown-linux-musl/release/init .kdf-resources/init
+    echo "Building initramfs..."
+    kdf build initramfs .kdf-resources/init --output .kdf-resources/initramfs.cpio
+    export KDF_RESOURCE_DIR="$PWD/.kdf-resources"
+    kdf run --kernel linux-src/arch/x86/boot/bzImage --nix busybox --virtiofs workdir:"$PWD":/mnt/workdir --chdir /mnt/workdir --debug
+
 # Connect to running VM with GDB for runtime module debugging
 debug:
     #!/usr/bin/env bash
