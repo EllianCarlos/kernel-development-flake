@@ -23,6 +23,9 @@ target/
 kdf.log
 .kdf-resources
 
+# Editable kernel source workspace (see docs/test-a-kernel-fix.md)
+/linux-src
+
 # Python
 __pycache__/
 *.py[cod]
